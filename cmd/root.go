@@ -57,7 +57,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&vaultAddr, "vault-addr", GetVaultAddr(), "the vault address")
 	rootCmd.PersistentFlags().StringVar(&vaultAwsAuthMount, "vault-aws-mount", "aws_iam", "the vault mount point for AWS auth")
 	rootCmd.PersistentFlags().StringVar(&kubernetesJwtLocation, "kubernetes-jwt-location", "/var/run/secrets/kubernetes.io/serviceaccount/token", "the location of kubernetes jwt token")
-	rootCmd.PersistentFlags().StringVar(&kubernetesAuthMount, "vault-kubernetes-mount", os.Getenv("VAULT_KUBERNETES_MOUNT"), "the vault mount point for Kubernetes auth, detected from the service account token when unset, falling back to kubernetes")
+	rootCmd.PersistentFlags().StringVar(&kubernetesAuthMount, "vault-kubernetes-mount", os.Getenv("VAULT_KUBERNETES_MOUNT"), "the vault mount point for Kubernetes auth, detected from the OpenShift console domain when unset, falling back to kubernetes")
 	rootCmd.PersistentFlags().StringVar(&authType, "auth-type", "", "aws or kubernetes, for EKS use AWS")
 
 	//rootCmd.PersistentFlags().Bool("viper", true, "use Viper for configuration")
@@ -112,9 +112,12 @@ func awsAuth() error {
 
 func kubeAuth() error {
 	if vault.IsKubeServiceAccountJwtOnFile(kubernetesJwtLocation) {
-		token, attempts, err := vault.GetVaultTokenKubeJwtAuth(vaultRoleName, vaultAddr, kubernetesJwtLocation, kubernetesAuthMount)
-		if viper.GetBool("verbose") {
-			for _, attempt := range attempts {
+		login, err := vault.GetVaultTokenKubeJwtAuth(vaultRoleName, vaultAddr, kubernetesJwtLocation, kubernetesAuthMount)
+		if viper.GetBool("verbose") && login != nil {
+			if login.ClusterMountErr != nil {
+				log.Printf("vault kube auth could not determine the cluster mount: %v", login.ClusterMountErr)
+			}
+			for _, attempt := range login.Attempts {
 				if attempt.Err != nil {
 					log.Printf("vault kube auth on mount %s failed: %v", attempt.Mount, attempt.Err)
 				} else {
@@ -125,7 +128,7 @@ func kubeAuth() error {
 		if err != nil {
 			return fmt.Errorf("vault kube auth error: %w", err)
 		}
-		vaultToken = token
+		vaultToken = login.Token
 	}
 	return nil
 }

@@ -2,111 +2,138 @@ package vault
 
 import (
 	"context"
-	"encoding/base64"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
 const DefaultKubernetesAuthMount = "kubernetes"
-
-var kubernetesClusterMountsByKeyId = map[string]string{
-	"AfA-R973yuyslNjvilEMyO7oLBDIKSGxmhcedOOUGCE": "kubernetes-app1-atl1",
-	"UrSs7eVH_9L7dSVhZM9S1zn8SYrUVSEovWgQPcbGxTI": "kubernetes-app1-atl1",
-	"mWYFShFOayRodc3MWHzXSFEra0V35wHgvAyhk_T5084": "kubernetes-app1-atl1",
-	"MJcGddOdAbqu8ceUhyDsmr-UkbvvZj7dcqOXeQ11wlo": "kubernetes-app1-bru1",
-	"_GZkx18VEXDMiBFS1ZSPE8-bwqbpPPwyJ-1v9GBSV5o": "kubernetes-app1-bru1",
-	"DV3UdJHCj7wkYq_NBhQIjbDSwobUSI7npKDts0ikRz0": "kubernetes-app1-bru1",
-	"wrYLO9FesxdRFSLjsA2kBts9upWnq1wOMJpAOvwwak4": "kubernetes-app1-dfw1",
-	"CwfyO8t1jIqIm7Bntyt8J2p4WP86iLWRg8OTXUQsdrs": "kubernetes-app1-dfw1",
-	"5LQjrvHICt8yvazp4miZK8fTWt8SGhHagFTLIC0LkD8": "kubernetes-app1-dfw1",
-	"X_x5M2FH7FOXs_k3KJov7-AvzmBWBPM6INCqD3Hj9d4": "kubernetes-app1-fra1",
-	"KecbIwP9EhnHB6Qyc4OWYvvZQ6iIKhobHIWU4aG56MM": "kubernetes-app1-fra1",
-	"pc5EHQbDjCvnYv0cydP8OgpWPf1r11I45B8Zd1np6Uk": "kubernetes-app1-fra1",
-	"bXEGFqbCUZ3BBfP5D2RDZg0l7P-paQfa7qkmk_57vQw": "kubernetes-app1-jfk1",
-	"t1VdHrWjtPzqNp-PVgdiT_LfF1Lnb9qW-Snkj8AF1EM": "kubernetes-app1-jfk1",
-	"KGA1OscDT0QqcEzhO-ICaJgJtu-8fDNWlqokavh4iB0": "kubernetes-app1-jfk1",
-	"66hNhpbEziq0kGgvnN2XIT7Njo5a9DQUHrbi2XHJr68": "kubernetes-app1-lab1",
-	"N2lAABwf6WUVEGjeSIs-edEjiecp9DEflbna1b4Y9ZM": "kubernetes-app1-lab1",
-	"exEAhQZMWgqsIvuPhQesFQ3Q-Gp8Wnfk0AArDXH_Tko": "kubernetes-app1-lab1",
-	"4N0Qfy9NBG5_VrMFfUTZOTL29xj4bezKpBsnBVSDBKA": "kubernetes-app1-lax2",
-	"Evhj2FcAZ4CwRbTUmAgaaCrajz0chQADwGeFeufnofo": "kubernetes-app1-lax2",
-	"hNpxv89bneTScY4olAQeyGz-EPzC-uMO8xHw102oBKA": "kubernetes-app1-lax2",
-	"1Xz8N540HlCnIgzgw29i231D6DzG2_pINd1lSzNZOOA": "kubernetes-app1-rdu1",
-	"4LEkkhpWFF-cAjHxSYeLoFGqYIaEymBK_v3RsRH0Z3I": "kubernetes-app1-rdu1",
-	"qrl521iyxSy15-KwYkUUW9tFq14M30CqDvHWdafMElo": "kubernetes-app1-rdu1",
-	"n_qcqCsPeVt2ZMM4QiwVctKgdYq8Wom2UjG9uiMIiDg": "kubernetes-app1-sin1",
-	"2kXXuXVvDc8zIG-v2N64fUj7WaUb_5orlcJJ5TNhdVI": "kubernetes-app1-sin1",
-	"NCyRXLjBY4ixyVQcPzqv2e0EvFmReoujZbUp4eTI6Gc": "kubernetes-app1-sin1",
-	"GKf7kkF-DHh35bNlSBKDfqVkFfT9pcV2c8v20NDohg4": "kubernetes-app1-syd1",
-	"kIYD6_uyfBsMiwr2_2KaJtpOiafqxO2VJzGbwim1KIQ": "kubernetes-app1-syd1",
-	"_v-dT5OPGznJz176DMC5IzEnQvBGFZKJAMO43CnKJCQ": "kubernetes-app1-syd1",
-	"kyIxgS8MlGshvhU6IjxAnDVjY93ND7erPJVwaN5qiE4": "kubernetes-app1-syd1",
-	"4N00JTLRg-w7xJYqgaLvtxzSrrQkItV0ny6ddC5CIjY": "kubernetes-app1-yvr1",
-	"9vH15I66RjHZfNDSNUekxHDyblM01XUTSHLw3hgJou8": "kubernetes-app1-yvr1",
-	"nc1AE-YIcwsuVwB1kpRnxHmKBIpsiCJ_wYSd9B-Tmmg": "kubernetes-app1-yvr1",
-	"3pWarF1mu14wmnfbf_xJpAyrZNJaEZtFAU2UFmAWTlo": "kubernetes-app1-yyz1",
-	"brd3fkOls7D6qxHF90ydJKopep1DJj55NVSUL1EEQaQ": "kubernetes-app1-yyz1",
-	"0h45MnASynkFMuzqcG_g2pDNPztv6zBS3X6mcfPniKI": "kubernetes-app1-yyz1",
-	"0EwoKW2QmkcsksF5aM59SeSGDzxcZPDiZJrnfrM_stE": "kubernetes-sbx-app1",
-	"wEBpUu9h5-AZMTPDV3rh6dHwTbDecTeVzoxtFwUr7Qo": "kubernetes-sbx-app1",
-	"Jwuzskw9RUVyxqcE6ckuebZvjutoI9FdbOft1L6j8kg": "kubernetes-sbx-app1",
-	"MC8vu5iKNzBP-a45kMrC3H6zJJxkT0D4M6gTDs0cHE8": "kubernetes-sbx-mgmt-usea1-lab",
-	"6JsLyTJSUOdx8gX7cyy1Hyw1G7O3iICeY6gLc1I3KXE": "kubernetes-sbx-mgmt-usea1-lab",
-	"JS2T7PDzkciCYoEKrZ1MKqyTr14Q-3E6_iDl7micXNY": "kubernetes-sbx-mgmt-usea1-lab",
-}
+const consolePublicConfigMapPath = "/api/v1/namespaces/openshift-config-managed/configmaps/console-public"
+const clusterDomainSuffix = ".ocp.bandwidth.com"
 
 type KubernetesLoginAttempt struct {
 	Mount string
 	Err   error
 }
 
-func jwtKeyId(jwt string) string {
-	header, _, found := strings.Cut(strings.TrimSpace(jwt), ".")
-	if !found {
-		return ""
+type KubernetesLogin struct {
+	Token           string
+	ClusterMount    string
+	ClusterMountErr error
+	Attempts        []KubernetesLoginAttempt
+}
+
+type kubernetesApi struct {
+	baseURL string
+	client  *http.Client
+}
+
+func inClusterKubernetesApi(kubernetesJwtLocation string) (*kubernetesApi, error) {
+	host := os.Getenv("KUBERNETES_SERVICE_HOST")
+	port := os.Getenv("KUBERNETES_SERVICE_PORT")
+	if host == "" || port == "" {
+		return nil, fmt.Errorf("KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT are not set")
 	}
-	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(header, "="))
+	caFile := filepath.Join(filepath.Dir(kubernetesJwtLocation), "ca.crt")
+	ca, err := os.ReadFile(caFile)
 	if err != nil {
-		return ""
+		return nil, err
 	}
-	var parsed struct {
-		Kid string `json:"kid"`
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		return nil, fmt.Errorf("no certificates found in %s", caFile)
 	}
-	if err := json.Unmarshal(decoded, &parsed); err != nil {
-		return ""
-	}
-	return parsed.Kid
+	return &kubernetesApi{
+		baseURL: "https://" + net.JoinHostPort(host, port),
+		client: &http.Client{
+			Timeout:   5 * time.Second,
+			Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}},
+		},
+	}, nil
 }
 
-func KubernetesClusterMountForJwt(jwt string) string {
-	return kubernetesClusterMountsByKeyId[jwtKeyId(jwt)]
+func (k *kubernetesApi) clusterMount(jwt string) (string, error) {
+	req, err := http.NewRequest(http.MethodGet, k.baseURL+consolePublicConfigMapPath, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	req.Header.Set("Accept", "application/json")
+	resp, err := k.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("reading console-public config map: %s", resp.Status)
+	}
+	var configMap struct {
+		Data struct {
+			ConsoleURL string `json:"consoleURL"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&configMap); err != nil {
+		return "", fmt.Errorf("reading console-public config map: %w", err)
+	}
+	return clusterMountFromConsoleURL(configMap.Data.ConsoleURL)
 }
 
-func kubernetesAuthMounts(jwt string, mountOverride string) []string {
-	first := mountOverride
-	if first == "" {
-		first = KubernetesClusterMountForJwt(jwt)
+func clusterMountFromConsoleURL(consoleURL string) (string, error) {
+	parsed, err := url.Parse(consoleURL)
+	if err != nil {
+		return "", err
 	}
-	if first == "" || first == DefaultKubernetesAuthMount {
-		return []string{DefaultKubernetesAuthMount}
+	_, cluster, found := strings.Cut(parsed.Hostname(), ".apps.")
+	if !found || !strings.HasSuffix(cluster, clusterDomainSuffix) {
+		return "", fmt.Errorf("console URL %q is not under apps.<cluster>%s", consoleURL, clusterDomainSuffix)
 	}
-	return []string{first, DefaultKubernetesAuthMount}
+	cluster = strings.TrimSuffix(cluster, clusterDomainSuffix)
+	if cluster == "" {
+		return "", fmt.Errorf("console URL %q has no cluster name", consoleURL)
+	}
+	return DefaultKubernetesAuthMount + "-" + strings.ReplaceAll(cluster, ".", "-"), nil
 }
 
-func GetVaultTokenKubeJwtAuth(vaultRoleName string, vaultAddr string, kubernetesJwtLocation string, mountOverride string) (string, []KubernetesLoginAttempt, error) {
+func GetVaultTokenKubeJwtAuth(vaultRoleName string, vaultAddr string, kubernetesJwtLocation string, mountOverride string) (*KubernetesLogin, error) {
+	return kubeJwtLogin(vaultRoleName, vaultAddr, kubernetesJwtLocation, mountOverride, func(jwt string) (string, error) {
+		api, err := inClusterKubernetesApi(kubernetesJwtLocation)
+		if err != nil {
+			return "", err
+		}
+		return api.clusterMount(jwt)
+	})
+}
+
+func kubeJwtLogin(vaultRoleName string, vaultAddr string, kubernetesJwtLocation string, mountOverride string, discoverClusterMount func(string) (string, error)) (*KubernetesLogin, error) {
 	client, err := GetVaultClient(vaultAddr)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 
 	b, err := os.ReadFile(kubernetesJwtLocation)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	jwt := strings.TrimSpace(string(b))
+
+	login := &KubernetesLogin{ClusterMount: mountOverride}
+	if login.ClusterMount == "" {
+		login.ClusterMount, login.ClusterMountErr = discoverClusterMount(jwt)
+	}
+
+	mounts := []string{DefaultKubernetesAuthMount}
+	if login.ClusterMount != "" && login.ClusterMount != DefaultKubernetesAuthMount {
+		mounts = []string{login.ClusterMount, DefaultKubernetesAuthMount}
+	}
 
 	role := vaultRoleName
 	if role == "" {
@@ -117,18 +144,18 @@ func GetVaultTokenKubeJwtAuth(vaultRoleName string, vaultAddr string, kubernetes
 		"jwt":  jwt,
 	}
 
-	var attempts []KubernetesLoginAttempt
 	var errs []error
-	for _, mount := range kubernetesAuthMounts(jwt, mountOverride) {
+	for _, mount := range mounts {
 		secret, err := client.Write(context.Background(), fmt.Sprintf("auth/%s/login", mount), jwtLoginRequest)
 		if err == nil && (secret == nil || secret.Auth == nil) {
 			err = fmt.Errorf("empty response from credential provider")
 		}
-		attempts = append(attempts, KubernetesLoginAttempt{Mount: mount, Err: err})
+		login.Attempts = append(login.Attempts, KubernetesLoginAttempt{Mount: mount, Err: err})
 		if err == nil {
-			return secret.Auth.ClientToken, attempts, nil
+			login.Token = secret.Auth.ClientToken
+			return login, nil
 		}
 		errs = append(errs, fmt.Errorf("auth/%s: %w", mount, err))
 	}
-	return "", attempts, errors.Join(errs...)
+	return login, errors.Join(errs...)
 }

@@ -168,7 +168,7 @@ It will try to auth to vault in the following order:
 ### Which Vault mount does Kubernetes auth use?
 Each OpenShift cluster has its own auth mount, `kubernetes-<cluster>` (for example `kubernetes-app1-rdu1`), which identifies a workload by its namespace and service account name, so it keeps working when the service account is deleted and recreated. vault-shim picks the mount on its own, with nothing to configure:
 1) `--vault-kubernetes-mount` or `VAULT_KUBERNETES_MOUNT`, when set.
-2) Otherwise the cluster mount matching the signing key (`kid`) of the service account token.
+2) Otherwise the cluster mount named after the cluster's console domain. vault-shim reads `consoleURL` from the `openshift-config-managed/console-public` ConfigMap, which every authenticated service account can read, and turns `apps.<cluster>.ocp.bandwidth.com` into `kubernetes-<cluster>` with dots replaced by dashes, so `apps.app1.rdu1.ocp.bandwidth.com` becomes `kubernetes-app1-rdu1`.
 3) If neither applies or that login fails, the shared `kubernetes` mount.
 
 The role is `default` unless `--vault-role` is set. Run with `--verbose` to log which mount was tried and which one succeeded.

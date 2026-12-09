@@ -506,39 +506,6 @@ func GetVaultTokenAwsAuth(vaultRoleName string, vaultAddr string, authMount stri
 	return secret.Auth.ClientToken, nil
 }
 
-func GetVaultTokenKubeJwtAuth(vaultRoleName string, vaultAddr string, kubernetesJwtLocation string) (string, error) {
-	client, err := GetVaultClient(vaultAddr)
-	if err != nil {
-		return "", err
-	}
-
-	b, err := os.ReadFile(kubernetesJwtLocation)
-	if err != nil {
-		return "", err
-	}
-
-	jwt := string(b)
-
-	jwtLoginRequest := make(map[string]interface{})
-	if vaultRoleName != "" {
-		jwtLoginRequest["role"] = vaultRoleName
-	} else {
-		jwtLoginRequest["role"] = "default"
-	}
-	jwtLoginRequest["jwt"] = jwt
-
-	path := fmt.Sprintf("auth/%s/login", "kubernetes")
-	secret, err := client.Write(context.Background(), path, jwtLoginRequest)
-	if err != nil {
-		return "", err
-	}
-	if secret == nil {
-		return "", fmt.Errorf("empty response from credential provider")
-	}
-
-	return secret.Auth.ClientToken, nil
-}
-
 func IsTokenValid(token string, vaultAddr string) bool {
 	client, err := GetVaultClient(vaultAddr)
 	if err != nil {

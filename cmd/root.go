@@ -20,6 +20,7 @@ var (
 	vaultToken            string
 	vaultAwsAuthMount     string
 	kubernetesJwtLocation string
+	kubernetesAuthMount   string
 	authType              string
 
 	rootCmd = &cobra.Command{
@@ -56,6 +57,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&vaultAddr, "vault-addr", GetVaultAddr(), "the vault address")
 	rootCmd.PersistentFlags().StringVar(&vaultAwsAuthMount, "vault-aws-mount", "aws_iam", "the vault mount point for AWS auth")
 	rootCmd.PersistentFlags().StringVar(&kubernetesJwtLocation, "kubernetes-jwt-location", "/var/run/secrets/kubernetes.io/serviceaccount/token", "the location of kubernetes jwt token")
+	rootCmd.PersistentFlags().StringVar(&kubernetesAuthMount, "vault-kubernetes-mount", os.Getenv("VAULT_KUBERNETES_MOUNT"), "the vault mount point for Kubernetes auth, detected from the service account token when unset, falling back to kubernetes")
 	rootCmd.PersistentFlags().StringVar(&authType, "auth-type", "", "aws or kubernetes, for EKS use AWS")
 
 	//rootCmd.PersistentFlags().Bool("viper", true, "use Viper for configuration")
@@ -68,6 +70,7 @@ func init() {
 	viper.BindPFlag("vault-addr", rootCmd.PersistentFlags().Lookup("vault-addr"))
 	viper.BindPFlag("vault-aws-mount", rootCmd.PersistentFlags().Lookup("vault-aws-mount"))
 	viper.BindPFlag("kubernetes-jwt-location", rootCmd.PersistentFlags().Lookup("kubernetes-jwt-location"))
+	viper.BindPFlag("vault-kubernetes-mount", rootCmd.PersistentFlags().Lookup("vault-kubernetes-mount"))
 	viper.BindPFlag("auth-type", rootCmd.PersistentFlags().Lookup("auth-type"))
 }
 
@@ -109,7 +112,16 @@ func awsAuth() error {
 
 func kubeAuth() error {
 	if vault.IsKubeServiceAccountJwtOnFile(kubernetesJwtLocation) {
-		token, err := vault.GetVaultTokenKubeJwtAuth(vaultRoleName, vaultAddr, kubernetesJwtLocation)
+		token, attempts, err := vault.GetVaultTokenKubeJwtAuth(vaultRoleName, vaultAddr, kubernetesJwtLocation, kubernetesAuthMount)
+		if viper.GetBool("verbose") {
+			for _, attempt := range attempts {
+				if attempt.Err != nil {
+					log.Printf("vault kube auth on mount %s failed: %v", attempt.Mount, attempt.Err)
+				} else {
+					log.Printf("vault kube auth on mount %s succeeded", attempt.Mount)
+				}
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("vault kube auth error: %w", err)
 		}

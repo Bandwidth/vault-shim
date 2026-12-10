@@ -14,6 +14,7 @@ Inject secrets from HashiCorp Vault into the environment
     - [Where can I download vault-shim?](#where-can-i-download-vault-shim)
     - [How do my workloads get access to vault?](#how-do-my-workloads-get-access-to-vault)
     - [How does vault-shim auth with vault?](#how-does-vault-shim-auth-with-vault)
+    - [Which Vault mount does Kubernetes auth use?](#which-vault-mount-does-kubernetes-auth-use)
 
 ## Usage
 Reads secrets from vault then runs a specified command with the commands environment populated with the retrieved secrets.
@@ -163,3 +164,11 @@ It will try to auth to vault in the following order:
 1) Checks for vault token on disk at $HOME/.vault-token
 2) Checks for kubernetes jwt on disk
 3) Uses AWS IAM.
+
+### Which Vault mount does Kubernetes auth use?
+Each OpenShift cluster has its own auth mount, `kubernetes-<cluster>` (for example `kubernetes-app1-rdu1`), which identifies a workload by its namespace and service account name, so it keeps working when the service account is deleted and recreated. vault-shim picks the mount on its own, with nothing to configure:
+1) `--vault-kubernetes-mount` or `VAULT_KUBERNETES_MOUNT`, when set.
+2) Otherwise the cluster mount named after the cluster's console domain. vault-shim reads `consoleURL` from the `openshift-config-managed/console-public` ConfigMap, which every authenticated service account can read, and turns `apps.<cluster>.ocp.bandwidth.com` into `kubernetes-<cluster>` with dots replaced by dashes, so `apps.app1.rdu1.ocp.bandwidth.com` becomes `kubernetes-app1-rdu1`.
+3) If neither applies or that login fails, the shared `kubernetes` mount.
+
+The role is `default` unless `--vault-role` is set. Run with `--verbose` to log which mount was tried and which one succeeded.

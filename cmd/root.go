@@ -20,6 +20,7 @@ var (
 	vaultToken            string
 	vaultAwsAuthMount     string
 	kubernetesJwtLocation string
+	kubernetesAuthMount   string
 	authType              string
 
 	rootCmd = &cobra.Command{
@@ -56,6 +57,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&vaultAddr, "vault-addr", GetVaultAddr(), "the vault address")
 	rootCmd.PersistentFlags().StringVar(&vaultAwsAuthMount, "vault-aws-mount", "aws_iam", "the vault mount point for AWS auth")
 	rootCmd.PersistentFlags().StringVar(&kubernetesJwtLocation, "kubernetes-jwt-location", "/var/run/secrets/kubernetes.io/serviceaccount/token", "the location of kubernetes jwt token")
+	rootCmd.PersistentFlags().StringVar(&kubernetesAuthMount, "vault-kubernetes-mount", os.Getenv("VAULT_KUBERNETES_MOUNT"), "the vault mount point for Kubernetes auth, detected from the OpenShift console domain when unset, falling back to kubernetes")
 	rootCmd.PersistentFlags().StringVar(&authType, "auth-type", "", "aws or kubernetes, for EKS use AWS")
 
 	//rootCmd.PersistentFlags().Bool("viper", true, "use Viper for configuration")
@@ -68,6 +70,7 @@ func init() {
 	viper.BindPFlag("vault-addr", rootCmd.PersistentFlags().Lookup("vault-addr"))
 	viper.BindPFlag("vault-aws-mount", rootCmd.PersistentFlags().Lookup("vault-aws-mount"))
 	viper.BindPFlag("kubernetes-jwt-location", rootCmd.PersistentFlags().Lookup("kubernetes-jwt-location"))
+	viper.BindPFlag("vault-kubernetes-mount", rootCmd.PersistentFlags().Lookup("vault-kubernetes-mount"))
 	viper.BindPFlag("auth-type", rootCmd.PersistentFlags().Lookup("auth-type"))
 }
 
@@ -109,11 +112,23 @@ func awsAuth() error {
 
 func kubeAuth() error {
 	if vault.IsKubeServiceAccountJwtOnFile(kubernetesJwtLocation) {
-		token, err := vault.GetVaultTokenKubeJwtAuth(vaultRoleName, vaultAddr, kubernetesJwtLocation)
+		login, err := vault.GetVaultTokenKubeJwtAuth(vaultRoleName, vaultAddr, kubernetesJwtLocation, kubernetesAuthMount)
+		if viper.GetBool("verbose") && login != nil {
+			if login.ClusterMountErr != nil {
+				log.Printf("vault kube auth could not determine the cluster mount: %v", login.ClusterMountErr)
+			}
+			for _, attempt := range login.Attempts {
+				if attempt.Err != nil {
+					log.Printf("vault kube auth on mount %s failed: %v", attempt.Mount, attempt.Err)
+				} else {
+					log.Printf("vault kube auth on mount %s succeeded", attempt.Mount)
+				}
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("vault kube auth error: %w", err)
 		}
-		vaultToken = token
+		vaultToken = login.Token
 	}
 	return nil
 }

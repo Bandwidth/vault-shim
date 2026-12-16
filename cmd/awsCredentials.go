@@ -37,7 +37,7 @@ var (
 				logrus.Fatal(err)
 			}
 
-			fmt.Printf(string(json))
+			fmt.Print(string(json))
 
 			return nil
 		},

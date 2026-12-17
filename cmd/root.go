@@ -53,7 +53,7 @@ func init() {
 
 	//rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $HOME/.cobra.yaml)")
 	rootCmd.PersistentFlags().BoolP("verbose", "v", false, "Verbose output")
-	rootCmd.PersistentFlags().StringVar(&vaultRoleName, "vault-role", "", "the vault role name (default: $"+"VAULT_SHIM_ROLE when set, otherwise the AWS account id for AWS auth or default for Kubernetes auth)")
+	rootCmd.PersistentFlags().StringVar(&vaultRoleName, "vault-role", GetVaultRole(), "the vault role name; defaults to $VAULT_SHIM_ROLE, and when that is unset to the AWS account id for AWS auth or default for Kubernetes auth")
 	rootCmd.PersistentFlags().StringVar(&vaultAddr, "vault-addr", GetVaultAddr(), "the vault address")
 	rootCmd.PersistentFlags().StringVar(&vaultAwsAuthMount, "vault-aws-mount", "aws_iam", "the vault mount point for AWS auth")
 	rootCmd.PersistentFlags().StringVar(&kubernetesJwtLocation, "kubernetes-jwt-location", "/var/run/secrets/kubernetes.io/serviceaccount/token", "the location of kubernetes jwt token")
@@ -94,8 +94,6 @@ func initConfig() {
 	if err := viper.ReadInConfig(); err == nil {
 		fmt.Println("Using config file:", viper.ConfigFileUsed())
 	}
-	vaultRoleName = resolveVaultRole(vaultRoleName, rootCmd.PersistentFlags().Changed("vault-role"), os.Getenv(vaultRoleEnvVar))
-
 	if viper.GetBool("verbose") {
 		fmt.Print("Config Map: ")
 		spew.Dump(viper.AllSettings())
@@ -166,6 +164,15 @@ func GetVaultToken() error {
 		}
 	}
 	return nil
+}
+
+// GetVaultRole returns the default for --vault-role: VAULT_SHIM_ROLE when set, otherwise empty
+// (vault-shim then uses the AWS account id for AWS auth or "default" for Kubernetes auth). Setting it
+// lets one image log in with a different Vault role per environment, for example UAT and prod in the
+// same AWS account. VAULT_ROLE is deliberately not used: several Bandwidth repos already set it for
+// other purposes. An explicitly passed --vault-role, even empty, still takes precedence.
+func GetVaultRole() string {
+	return os.Getenv("VAULT_SHIM_ROLE")
 }
 
 func GetVaultAddr() string {

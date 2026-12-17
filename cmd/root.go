@@ -53,7 +53,7 @@ func init() {
 
 	//rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "config file (default is $HOME/.cobra.yaml)")
 	rootCmd.PersistentFlags().BoolP("verbose", "v", false, "Verbose output")
-	rootCmd.PersistentFlags().StringVar(&vaultRoleName, "vault-role", "", "the vault role name")
+	rootCmd.PersistentFlags().StringVar(&vaultRoleName, "vault-role", "", "the vault role name (default: $"+"VAULT_SHIM_ROLE when set, otherwise the AWS account id for AWS auth or default for Kubernetes auth)")
 	rootCmd.PersistentFlags().StringVar(&vaultAddr, "vault-addr", GetVaultAddr(), "the vault address")
 	rootCmd.PersistentFlags().StringVar(&vaultAwsAuthMount, "vault-aws-mount", "aws_iam", "the vault mount point for AWS auth")
 	rootCmd.PersistentFlags().StringVar(&kubernetesJwtLocation, "kubernetes-jwt-location", "/var/run/secrets/kubernetes.io/serviceaccount/token", "the location of kubernetes jwt token")
@@ -94,6 +94,8 @@ func initConfig() {
 	if err := viper.ReadInConfig(); err == nil {
 		fmt.Println("Using config file:", viper.ConfigFileUsed())
 	}
+	vaultRoleName = resolveVaultRole(vaultRoleName, rootCmd.PersistentFlags().Changed("vault-role"), os.Getenv(vaultRoleEnvVar))
+
 	if viper.GetBool("verbose") {
 		fmt.Print("Config Map: ")
 		spew.Dump(viper.AllSettings())
